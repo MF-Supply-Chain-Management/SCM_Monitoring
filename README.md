@@ -1,4 +1,4 @@
-# SCM Monitoring — Dashboard Gudang Surabaya
+# SCM Monitoring — Dashboard Gudang
 
 Dashboard statis untuk pemantauan stok, pergerakan barang, dan kebutuhan order gudang.
 
