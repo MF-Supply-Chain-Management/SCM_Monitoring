@@ -3,8 +3,7 @@
 Dashboard statis untuk pemantauan stok, pergerakan barang, dan kebutuhan order gudang.
 
 ## Akses Dashboard
-- **URL Publik:** https://bagussugyarto-svg.github.io/SCM_Monitoring/
-
+- **URL Publik:** [https://mf-supply-chain-management.github.io/SCM_Monitoring/](https://mf-supply-chain-management.github.io/SCM_Monitoring/)
 ## Cara Update Data
 1. Export ulang file HTML dashboard terbaru.
 2. Ganti nama file menjadi `index.html`.
