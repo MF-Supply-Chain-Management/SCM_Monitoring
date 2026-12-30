@@ -73,6 +73,7 @@ async function save(k,v){try{await req(db.transaction('d','readwrite').objectSto
 function alertBox(t){$('msg').textContent=t}
 const need={2:['Branch','Product Name','Transaction Type','Qty In','Qty Out','Qty Balance','Document Date'],3:['Branch','Product','Supplier','Outstanding Qty','Unit','Purchase Detail Total'],4:['Product Name','Branch','Qty','Unit'],5:['Product Name','Subcategory','Unit','Flag Default','Flag Default Purchase']};
 async function saveSku(){await save('s1'+sx(),SKU.r);await save('extra'+sx(),extra);await save('del'+sx(),del);calc();badge()}
+const mpNames=()=>new Map(MP.r.map(x=>String(x[col(MP,'Product Name')]).trim()).filter(Boolean).map(n=>[key(n),n]));
 function putSku(n,uom,l,sf,tg){const k=key(n);let x=SKU.r.find(r=>key(r[0])==k);const isNew=!x;
  if(!x){const m=MP.r.filter(r=>key(r[col(MP,'Product Name')])==k),d=m.find(r=>r[col(MP,'Flag Default')]=='YES')||m[0];
   x=SKU.h.map(()=>'');x.splice(0,7,n,d?d[col(MP,'Subcategory')]:'No Data',d?d[col(MP,'Unit')]:'PCS',1,7,4,14);x[3]=factor(x[2]);SKU.r.unshift(x)}
@@ -83,10 +84,10 @@ function dropSku(n){const k=key(n),len=SKU.r.length;SKU.r=SKU.r.filter(r=>key(r[
 async function uploadSku(file,g){const prev=reg;let msg;try{if(!window.XLSX)throw Error('Pembaca Excel gagal dimuat.');
  const wb=XLSX.read(await file.arrayBuffer());setRegion(g);const a=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''});
  const cols=['Product Name','UoM Gudang','Lead Time (Hari)','Safety Stock (Hari)','Target Cover (Hari)','Aksi'],hr=a.findIndex(r=>r.includes(cols[0])&&r.includes(cols[2]));
- if(hr<0)throw Error('Format tidak sesuai template.');const at=cols.map(c=>a[hr].indexOf(c));let add=0,upd=0,rm=0;
+ if(hr<0)throw Error('Format tidak sesuai template.');const at=cols.map(c=>a[hr].indexOf(c));let add=0,upd=0,rm=0;const mp=mpNames(),bad=[];
  for(const row of a.slice(hr+1)){const [n,u,l,sf,tg,act]=at.map(j=>j<0?'':String(row[j]??'').trim());if(!n)continue;
-  if(act.toUpperCase()=='HAPUS'){if(dropSku(n))rm++}else putSku(n,u,l,sf,tg)?add++:upd++}
- meta['1'+g]=`${file.name} · ${new Date().toLocaleString('id-ID')}`;await save('meta',meta);await saveSku();msg=`Master SKU ${g}: ${add} ditambah, ${upd} diperbarui/tetap, ${rm} dihapus.`}
+  if(act.toUpperCase()=='HAPUS'){if(dropSku(n))rm++}else{const old=SKU.r.some(x=>key(x[0])==key(n));if(!old&&!mp.has(key(n))){bad.push(n);continue}putSku(old?n:mp.get(key(n)),u,l,sf,tg)?add++:upd++}}
+ meta['1'+g]=`${file.name} · ${new Date().toLocaleString('id-ID')}`;await save('meta',meta);await saveSku();msg=`Master SKU ${g}: ${add} ditambah, ${upd} diperbarui/tetap, ${rm} dihapus.`+(bad.length?` Ditolak ${bad.length} nama yang tidak ada di Master Product: ${bad.slice(0,5).join(', ')}${bad.length>5?', ...':''}`:'')}
  catch(e){msg='Upload gagal. '+e.message}
  setRegion(prev);calc();badge();show(7);alertBox(msg)}
 function exportSku(g){const rows=g==reg?SKU.r:store[g]?.r||SKU.r;
@@ -142,7 +143,7 @@ function table(T,tab){
  const ow=tab==1,sku=tab==2,h=sku?T.h.slice(0,7):ow?T.h.map((c,j)=>j==22?'Keterangan':c):T.h,st=col(T,'Status Stok'),ct=col(T,'Kategori');let q='',fs='',fc='',ft='',sc=-1,dir=1,pg=0,view=[];const N=100;
  const sel=(id,c,l)=>`<select id="${id}" aria-label="${l}"><option value="">${l}</option>${[...new Set(T.r.map(r=>r[c]))].sort().map(x=>`<option>${E(x)}</option>`).join('')}</select>`;
  $('m').onchange=null;
- $('m').innerHTML=`${sku?`<div class="bar"><b>MASTER SKU ${reg}</b>${['SBY','JKT'].map(g=>`<button data-g="${g}" ${g==reg?'disabled':''}>Buka ${g}</button>`).join('')}<button id="ex">⬇ Export template ${reg}</button></div>`:''}<div class="bar"><input id="q" type="search" placeholder="Cari..." aria-label="Cari">${ow?sel('fs',st,'Semua status')+sel('fc',ct,'Semua kategori')+'<select id="ft" aria-label="Keterangan"></select><datalist id="kl"></datalist>':''}${sku?'<input id="nw" placeholder="Nama SKU baru (persis seperti di ESB)" aria-label="Nama SKU baru"><button id="ad">Tambah SKU</button>':''}${ow?'<button id="xo">⬇ Export Excel</button><button id="xk">⬇ Template Keterangan</button>':''}<button id="pv">‹</button><button id="nx">›</button><small id="in"></small>${ow?'<small>· Klik 2x nama produk untuk melihat riwayat stok</small>':''}</div><div class="w"><table id="tb"></table></div>`;
+ $('m').innerHTML=`${sku?`<div class="bar"><b>MASTER SKU ${reg}</b>${['SBY','JKT'].map(g=>`<button data-g="${g}" ${g==reg?'disabled':''}>Buka ${g}</button>`).join('')}<button id="ex">⬇ Export template ${reg}</button></div>`:''}<div class="bar"><input id="q" type="search" placeholder="Cari..." aria-label="Cari">${ow?sel('fs',st,'Semua status')+sel('fc',ct,'Semua kategori')+'<select id="ft" aria-label="Keterangan"></select><datalist id="kl"></datalist>':''}${sku?'<input id="nw" list="mpl" autocomplete="off" style="width:340px;max-width:100%" placeholder="Ketik lalu pilih dari Master Product" aria-label="Nama SKU baru"><datalist id="mpl"></datalist><button id="ad">Tambah SKU</button>':''}${ow?'<button id="xo">⬇ Export Excel</button><button id="xk">⬇ Template Keterangan</button>':''}<button id="pv">‹</button><button id="nx">›</button><small id="in"></small>${ow?'<small>· Klik 2x nama produk untuk melihat riwayat stok</small>':''}</div><div class="w"><table id="tb"></table></div>`;
  const edit=j=>sku&&[2,4,5,6].includes(j)||ow&&(j==20||j==22);
  const ketList=()=>{const a=[...new Set(T.r.map(x=>x[22]).filter(Boolean))].sort();$('kl').innerHTML=a.map(x=>`<option value="${E(x)}">`).join('');
   $('ft').innerHTML='<option value="">Semua keterangan</option><option value="-">(Belum ada keterangan)</option>'+a.map(x=>`<option value="=${E(x)}">${E(x)}</option>`).join('');$('ft').value=ft;if($('ft').value!==ft){ft='';$('ft').value=''}};
@@ -154,8 +155,11 @@ function table(T,tab){
  if(ow){ketList();$('ft').onchange=e=>{ft=e.target.value;pg=0;draw()};$('fs').onchange=e=>{fs=e.target.value;pg=0;draw()};$('fc').onchange=e=>{fc=e.target.value;pg=0;draw()}}
  if(sku)document.querySelectorAll('[data-g]').forEach(b=>b.onclick=async()=>{br=b.dataset.g=='JKT'?'HEAD OFFICE TANGERANG':'HEAD OFFICE SURABAYA';await save('br',br);setReg();calc();badge();header();show(2)});
  if(sku)$('ex').onclick=()=>exportSku(reg);
- if(sku)$('ad').onclick=async()=>{const n=$('nw').value.trim();if(!n)return;if(SKU.r.some(r=>key(r[0])==key(n)))return alertBox('SKU sudah ada.');
-  putSku(n,'','','','');await saveSku();T.r=SKU.r;q=key(n);$('q').value=n;pg=0;draw();alertBox('SKU ditambahkan. Cek UoM, lead time, safety dan cover-nya.')};
+ const mpList=()=>{const have=new Set(SKU.r.map(x=>key(x[0])));$('mpl').innerHTML=[...mpNames()].filter(([k])=>!have.has(k)).map(([,n])=>`<option value="${E(n)}">`).join('')};
+ if(sku)mpList();
+ if(sku)$('ad').onclick=async()=>{const t=$('nw').value.trim();if(!t)return;if(SKU.r.some(r=>key(r[0])==key(t)))return alertBox('SKU sudah ada.');
+  const n=mpNames().get(key(t));if(!n)return alertBox('Nama tidak ada di Master Product. Pilih dari daftar, atau upload Master Product terbaru.');
+  putSku(n,'','','','');await saveSku();T.r=SKU.r;q=key(n);$('q').value=n;$('nw').value='';mpList();pg=0;draw();alertBox('SKU ditambahkan. Cek UoM, lead time, safety dan cover-nya.')};
  if(ow)$('xk').onclick=exportKet;
  if(ow)$('xo').onclick=()=>{draw();xl('Order_Worksheet',[['Order Worksheet',[T.h,...view]]])};
  $('pv').onclick=()=>{pg--;draw()};$('nx').onclick=()=>{pg++;draw()};
