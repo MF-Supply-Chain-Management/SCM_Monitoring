@@ -1,5 +1,5 @@
 <!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Order Gudang &amp; Dashboard SBY</title><script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script><meta name="claude:search" content="Dashboard stok gudang, outstanding PO dan lembar kerja order. Pengguna dapat mencari, menyaring, mengurutkan data dan mengisi Final Order, mengubah Master SKU, serta mengunggah export Excel ESB Core.">
+<title>Order Gudang &amp; Dashboard SBY</title><script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script><meta name="claude:search" content="Dashboard stok gudang, outstanding PO dan lembar kerja order. Pengguna dapat mencari, menyaring, mengurutkan data dan mengisi Final Order, mengubah Master SKU, serta mengunggah export Excel ESB Core.">
 <style>
 :root{--bg:#f3f5f8;--s:#fff;--t:#17202b;--m:#5d6b7c;--l:#d9dfe7;--h:#1f3a5f;--ht:#fff;--a:#2f6fb5;--in:#dcebfb;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#11161d;--s:#1a212b;--t:#e7ecf2;--m:#9aa8b8;--l:#2e3947;--h:#24476f;--a:#69a7e8;--in:#1f3a58;color-scheme:dark}}
@@ -124,12 +124,31 @@ async function upload(i,file){
   throw Error('Kolom wajib tidak ditemukan: '+need[i].join(', '))}
  catch(e){alertBox('Upload gagal, data lama tetap dipakai. '+e.message)}}
 const DEF=['Dashboard',...S.map(s=>s.t),'Upload ESB','Pengaturan'];
-async function xl(name,sheets,tag){try{const wb=XLSX.utils.book_new();for(const[n,a]of sheets){const ws=XLSX.utils.aoa_to_sheet(a);ws['!cols']=a.reduce((w,x)=>(x.forEach((v,j)=>w[j]={wch:Math.min(50,Math.max(w[j]?.wch||10,String(v).length+2))}),w),[]);XLSX.utils.book_append_sheet(wb,ws,n)}
- const f=`${name}_${tag===''?'':(br||'Semua_Branch').replace(/\W+/g,'_')+'_'}${new Date().toISOString().slice(0,10)}.xlsx`;
- if(window.claude?.use){const d=await window.claude.use('downloads');if(!d)throw Error('Unduhan tidak tersedia di tampilan ini.');await d.save({filename:f,data:new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})])})}else XLSX.writeFile(wb,f)}
+function styleBook(sheets){const wb=new ExcelJS.Workbook(),NAVY='FF1F3A5F',fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c}}),line={style:'thin',color:{argb:'FFD0D7E2'}},box={top:line,left:line,bottom:line,right:line};
+ for(const[n,a,o]of sheets){const ws=wb.addWorksheet(n,{views:[{showGridLines:false}],pageSetup:{paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,margins:{left:.4,right:.4,top:.5,bottom:.6,header:.2,footer:.3}},headerFooter:{oddFooter:'&L'+n+'&RHalaman &P dari &N'}});
+  const blocks=o?.blocks||[[null,a[0],a.slice(1)]],wid=[],fit=(v,j)=>wid[j]=Math.min(48,Math.max(wid[j]||11,String(typeof v=='number'?Math.round(v).toLocaleString('id-ID')+'Rp    ':v).length+3));
+  if(o?.title){ws.addRow([o.title]).font={bold:true,size:16,color:{argb:NAVY}};ws.addRow([o.sub]).font={italic:true,color:{argb:'FF5D6B7C'}};ws.addRow([])}
+  for(const[label,head,rows]of blocks){if(label){const t=ws.addRow([label]);t.font={bold:true,size:12,color:{argb:NAVY}}}
+   const h=ws.addRow(head);h.height=30;head.forEach((v,j)=>{const x=h.getCell(j+1);x.fill=fill(NAVY);x.font={bold:true,color:{argb:'FFFFFFFF'}};x.alignment={vertical:'middle',horizontal:'center',wrapText:true};x.border=box;fit(String(v).slice(0,18),j)});
+   rows.forEach((r,i)=>{const row=ws.addRow(r);head.forEach((hd,j)=>{const x=row.getCell(j+1),v=r[j];x.border=box;x.alignment={vertical:'middle'};if(i%2)x.fill=fill('FFF4F7FB');fit(v??'',j);
+     if(typeof v=='number'){const rp=/\(Rp\)|Amount|Value Per|Price|Purchase Detail Total/i.test(hd)||j&&/\(RP\)/i.test(String(r[0]));x.numFmt=hd=='Persen'?'0.0%':rp?'"Rp" #,##0;[Red]-"Rp" #,##0':Number.isInteger(v)?'#,##0;[Red]-#,##0':'#,##0.00;[Red]-#,##0.00'}
+     const m=/^([123])\. /.exec(v);if(m){x.fill=fill(['FFF8C9C5','FFFCE0B5','FFFFF2B3'][m[1]-1]);x.font={bold:true}}})});
+   if(!o?.blocks){const top=h.number;ws.views=[{state:'frozen',ySplit:top,xSplit:1,showGridLines:false}];ws.autoFilter={from:{row:top,column:1},to:{row:top+rows.length,column:head.length}};ws.pageSetup.printTitlesRow=`${top}:${top}`}
+   else ws.addRow([])}
+  wid.forEach((w,j)=>ws.getColumn(j+1).width=w)}
+ return wb}
+async function buildBook(sheets){try{return await styleBook(sheets).xlsx.writeBuffer()}
+ catch(e){const wb=XLSX.utils.book_new();for(const[n,a,o]of sheets)XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(o?.blocks?o.blocks.flatMap(([l,h,r])=>[[l],h,...r,[]]):a),n);alertBox('Format rapi gagal dibuat, file diunduh dalam bentuk polos.');return XLSX.write(wb,{type:'array',bookType:'xlsx'})}}
+async function xl(name,sheets,tag){try{
+ const title=cfg.title||X.d.title,sub=`Branch: ${br||'Semua branch'}  |  Periode stock movement: ${K.period}  |  Dicetak: ${new Date().toLocaleString('id-ID')}`;
+ if(!/^(Template|Master_SKU)/.test(name))sheets=sheets.map(([n,a,o])=>[n,a,{title:o?.blocks?title:n.toUpperCase()+(name=='History_Stock'?' - '+a[0][0]:''),sub,...o}]).map(([n,a,o])=>[n,name=='History_Stock'?a.slice(1):a,o]);
+ const f=`${name}_${tag===''?'':(br||'Semua_Branch').replace(/\W+/g,'_')+'_'}${new Date().toISOString().slice(0,10)}.xlsx`,data=new Blob([await buildBook(sheets)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+ if(window.claude?.use){const d=await window.claude.use('downloads');if(!d)throw Error('Unduhan tidak tersedia di tampilan ini.');await d.save({filename:f,data})}
+ else{const u=URL.createObjectURL(data),l=document.createElement('a');l.href=u;l.download=f;l.click();setTimeout(()=>URL.revokeObjectURL(u),2e4)}}
  catch(e){alertBox('Export gagal atau dibatalkan. '+(e.message||''))}}
-function exportDash(){xl('Dashboard',[['Ringkasan',[[cfg.title||X.d.title],['Branch',br||'Semua branch'],['Periode',K.period],[],['Indikator','Nilai'],...K.cards,[],['Status Stok','Jumlah SKU','Persen'],...K.st,[],['Top 10 Supplier','Outstanding PO (Rp)','Persen'],...K.sp]],
- ['Perlu Order',[OW.h,...urgent()]],['Lonjakan Keluar',[UPH,...K.up]],['Lama Tidak Keluar',[IDH,...K.idle]],['Detail PO',[PO.h,...PO.r.filter(x=>inBr(PO,x))]]])}
+function exportDash(){const u=urgent();xl('Dashboard',[['Ringkasan',[],{blocks:[['RINGKASAN UTAMA',['Indikator','Nilai'],K.cards],['STATUS STOK',['Status Stok','Jumlah SKU','Persen'],K.st],['TOP 10 SUPPLIER OUTSTANDING PO',['Supplier','Outstanding PO (Rp)','Persen'],K.sp],['CATATAN PERHATIAN',['Hal','Jumlah'],[['Barang perlu di-order segera',u.length],['Bahan dengan lonjakan pengeluaran',K.up.length],['Bahan lama tidak keluar',K.idle.length]]]]}],
+ ['Perlu Order',[['Barang','Status','UoM Gudang','SOH','Sisa (hari)','Saran Order','Qty Beli','Purchase Unit','Estimasi Nilai (Rp)','Keterangan'],...u.map(r=>[r[0],r[16],r[2],r[6],r[12],r[17],r[20],r[18],r[21],r[22]])]],
+ ['Lonjakan Keluar',[UPH,...K.up]],['Lama Tidak Keluar',[IDH,...K.idle]],['Detail PO',[PO.h,...PO.r.filter(x=>inBr(PO,x))]]])}
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),mix=(a,b,p)=>'#'+rgb(a).map((v,i)=>Math.round(v+(rgb(b)[i]-v)*p).toString(16).padStart(2,'0')).join('');
 const lum=h=>rgb(h).map(v=>(v/=255)<=.03928?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
 function palette(bg){const dark=1.05/(lum(bg)+.05)>(lum(bg)+.05)/.05,t=dark?'#ffffff':'#000000',away=dark?'#000000':'#ffffff',sf=mix(bg,away,dark?.2:.5);
